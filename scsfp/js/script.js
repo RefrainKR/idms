@@ -2,16 +2,49 @@ import { InputNumberElement } from './lib/utils/InputNumberElement.js';
 import { TabManager } from './lib/utils/TabManager.js';
 import { ToggleButtonElement } from './lib/utils/ToggleButtonElement.js';
 import { CollapsibleSection } from './lib/utils/CollapsibleSection.js';
+import { storageManager } from './lib/utils/StorageManager.js';
 
 Chart.register(ChartDataLabels);
 
 let myChart3Star = null;
 let myChart2Star = null;
 let stepPullsInputInstance = null; 
+let isInitializing = true; 
 
 const CACHE = { star3: null, star2: null };
 const VIEW_MODE = { star3: 'individual', star2: 'individual' };
 const CEILING_MODE = { star3: 'included', star2: 'included' };
+
+const KEY_3STAR = 'shani_gacha_3star';
+const KEY_2STAR = 'shani_gacha_2star';
+
+const EXCLUDE_SAVE_IDS = [
+    'normalPulls', 'stepPulls', 
+    'pullsNormal2', 
+    'pullsStepA', 'pullsStepB', 'pullsStepC', 'pullsStepD'
+];
+
+const CONFIG_3STAR = [
+    { id: 'pickupCount', min: 1, max: 100, def: 2 },
+    { id: 'pickupRate', min: 0, max: 100, def: 1 },
+    { id: 'maxLoops', min: 1, max: 10, def: 2 },
+    { id: 'step4Rate', min: 0, max: 100, def: 20 },
+    { id: 'normalPulls', min: 0, max: 9999, def: 0 },
+    { id: 'stepPulls', min: 0, max: 120, def: 0 } 
+];
+
+const CONFIG_2STAR = [
+    { id: 'rate2Star', min: 0, max: 100, def: 28 },
+    { id: 'countNormal2', min: 1, max: 100, def: 28 },
+    { id: 'pullsNormal2', min: 0, max: 9999, def: 0 },
+];
+['A', 'B', 'C', 'D'].forEach((grp, idx) => {
+    const defaultCounts = [8, 7, 7, 6];
+    CONFIG_2STAR.push({ id: `countStep${grp}`, min: 1, max: 100, def: defaultCounts[idx] });
+    CONFIG_2STAR.push({ id: `pullsStep${grp}`, min: 0, max: 9999, def: 0 });
+});
+
+const inputInstances = { star3: {}, star2: {} };
 
 const TOGGLE_STATES_VIEW = [
     { name: 'individual', text: '개별 확률' },
@@ -24,9 +57,6 @@ const TOGGLE_STATES_CEILING = [
     { name: 'excluded', text: '천장 미포함' }
 ];
 
-/**
- * 확률 포맷팅 유틸리티
- */
 function formatProbability(probability) {
     if (probability === 0) return "0.000%";
     const percent = probability * 100;
@@ -39,11 +69,24 @@ function formatProbability(probability) {
 }
 
 window.onload = function() {
+    isInitializing = true; 
+
     const tabContainer = document.getElementById('main-tab-system');
     new TabManager(tabContainer);
     new CollapsibleSection();
 
-    // 3성 버튼 설정
+    const reset3 = document.getElementById('resetBtn3');
+    if (reset3) reset3.addEventListener('click', reset3Star);
+    
+    const presetGen = document.getElementById('presetGeneralBtn');
+    if (presetGen) presetGen.addEventListener('click', applyGeneralPreset);
+    
+    const presetPJ = document.getElementById('presetPJBtn');
+    if (presetPJ) presetPJ.addEventListener('click', applyPJPreset);
+
+    const reset2 = document.getElementById('resetBtn2');
+    if (reset2) reset2.addEventListener('click', reset2Star);
+
     new ToggleButtonElement('toggleViewBtn3', TOGGLE_STATES_VIEW, (name) => {
         VIEW_MODE.star3 = name;
         render3StarUI();
@@ -53,7 +96,6 @@ window.onload = function() {
         calculate3Star();
     });
 
-    // 2성 버튼 설정
     new ToggleButtonElement('toggleViewBtn2', TOGGLE_STATES_VIEW, (name) => {
         VIEW_MODE.star2 = name;
         render2StarUI();
@@ -64,36 +106,137 @@ window.onload = function() {
     });
 
     init3StarInputs();
-    updateLoopSettings(); 
-
     init2StarInputs();
-    calculate2Star();
+
+    isInitializing = false; 
 };
 
-/* 
-   ################################################################
-   # 3성 가챠 로직
-   ################################################################
-*/
+// ... (저장/로드/초기화/프리셋 로직들은 기존과 동일, 생략 없음) ...
+function save3StarData() {
+    if (isInitializing) return;
+    const data = {};
+    CONFIG_3STAR.forEach(cfg => {
+        if (EXCLUDE_SAVE_IDS.includes(cfg.id)) return;
+        const el = document.getElementById(cfg.id);
+        if(el && el.value !== "") data[cfg.id] = el.value;
+    });
+    
+    const maxLoops = parseInt(document.getElementById('maxLoops').value) || 1;
+    data.loopRewards = {};
+    for (let i = 1; i <= maxLoops; i++) {
+        const sel = document.getElementById(`rewardLoop${i}`);
+        if (sel) data.loopRewards[i] = sel.value;
+    }
+
+    storageManager.save(KEY_3STAR, data);
+}
+
+function save2StarData() {
+    if (isInitializing) return;
+    const data = {};
+    CONFIG_2STAR.forEach(cfg => {
+        if (EXCLUDE_SAVE_IDS.includes(cfg.id)) return;
+        const el = document.getElementById(cfg.id);
+        if(el && el.value !== "") {
+            data[cfg.id] = el.value;
+        } else {
+            data[cfg.id] = cfg.def;
+        }
+    });
+    storageManager.save(KEY_2STAR, data);
+}
+
+function reset3Star() {
+    if (!confirm("3성 탭의 설정을 초기화하시겠습니까?")) return;
+    storageManager.remove(KEY_3STAR);
+    CONFIG_3STAR.forEach(cfg => {
+        const instance = inputInstances.star3[cfg.id];
+        if (instance) instance.setValue(cfg.def, false);
+    });
+    updateLoopSettings(); 
+    calculate3Star();
+    save3StarData();
+}
+
+function reset2Star() {
+    if (!confirm("2성 탭의 설정을 초기화하시겠습니까?")) return;
+    storageManager.remove(KEY_2STAR);
+    CONFIG_2STAR.forEach(cfg => {
+        const instance = inputInstances.star2[cfg.id];
+        if (instance) instance.setValue(cfg.def, false);
+    });
+    calculate2Star();
+    save2StarData();
+}
+
+function applyGeneralPreset() {
+    const settings = {
+        pickupCount: 2, pickupRate: 1, maxLoops: 2, step4Rate: 20,
+        rewards: { 2: 'random' }
+    };
+    apply3StarSettings(settings);
+}
+
+function applyPJPreset() {
+    const settings = {
+        pickupCount: 4, pickupRate: 1, maxLoops: 3, step4Rate: 40,
+        rewards: { 2: 'random', 3: 'select' }
+    };
+    apply3StarSettings(settings);
+}
+
+function apply3StarSettings(settings) {
+    if (inputInstances.star3['pickupCount']) inputInstances.star3['pickupCount'].setValue(settings.pickupCount, false);
+    if (inputInstances.star3['pickupRate']) inputInstances.star3['pickupRate'].setValue(settings.pickupRate, false);
+    if (inputInstances.star3['step4Rate']) inputInstances.star3['step4Rate'].setValue(settings.step4Rate, false);
+    if (inputInstances.star3['normalPulls']) inputInstances.star3['normalPulls'].setValue(0, false);
+    if (inputInstances.star3['stepPulls']) inputInstances.star3['stepPulls'].setValue(0, false);
+
+    const maxLoopsInstance = inputInstances.star3['maxLoops'];
+    if (maxLoopsInstance) maxLoopsInstance.setValue(settings.maxLoops, false);
+    
+    updateLoopSettings();
+
+    for (const [loop, val] of Object.entries(settings.rewards)) {
+        const sel = document.getElementById(`rewardLoop${loop}`);
+        if (sel) sel.value = val;
+    }
+
+    calculate3Star();
+    save3StarData();
+}
+
 function init3StarInputs() {
-    new InputNumberElement(document.getElementById('pickupCount'), 1, 100, 2, calculate3Star);
-    new InputNumberElement(document.getElementById('pickupRate'), 0, 100, 1, calculate3Star);
-    new InputNumberElement(document.getElementById('maxLoops'), 1, 10, 2, () => updateLoopSettings());
-    new InputNumberElement(document.getElementById('step4Rate'), 0, 100, 20, calculate3Star);
-    new InputNumberElement(document.getElementById('normalPulls'), 0, 9999, 0, calculate3Star);
-    stepPullsInputInstance = new InputNumberElement(document.getElementById('stepPulls'), 0, 120, 0, calculate3Star);
+    const savedData = storageManager.load(KEY_3STAR) || {};
+    CONFIG_3STAR.forEach(cfg => {
+        const el = document.getElementById(cfg.id);
+        let initialVal;
+        if (EXCLUDE_SAVE_IDS.includes(cfg.id)) {
+            initialVal = 0;
+        } 
+        else if (savedData[cfg.id] !== undefined && savedData[cfg.id] !== "" && savedData[cfg.id] !== null) {
+            initialVal = savedData[cfg.id];
+        } else {
+            initialVal = cfg.def;
+        }
+        inputInstances.star3[cfg.id] = new InputNumberElement(
+            el, cfg.min, cfg.max, initialVal,
+            () => {
+                if (cfg.id === 'maxLoops') updateLoopSettings();
+                else calculate3Star();
+            }
+        );
+    });
+    updateLoopSettings();
+    calculate3Star();
 }
 
 function updateLoopSettings() {
     const maxLoopsInput = document.getElementById('maxLoops');
     const maxLoops = parseInt(maxLoopsInput.value) || 1;
     const container = document.getElementById('loopRewardsArea');
-    
-    let savedRewards = {};
-    for (let i = 1; i <= 20; i++) { 
-        const el = document.getElementById(`rewardLoop${i}`);
-        if (el) savedRewards[i] = el.value;
-    }
+    const savedData = storageManager.load(KEY_3STAR) || {};
+    const savedRewards = savedData.loopRewards || {};
 
     container.innerHTML = '';
 
@@ -105,31 +248,43 @@ function updateLoopSettings() {
         const select = document.createElement('select');
         select.id = `rewardLoop${i}`;
         select.className = 'loop-reward-select';
-        select.onchange = calculate3Star; 
+        
+        select.onchange = () => {
+            calculate3Star();
+        };
+        
         const opts = [
             { val: 'none', text: '없음' },
-            { val: 'random', text: '랜덤 교환(1회)' },
-            { val: 'select', text: '천장 교환(선택 1회)' }
+            { val: 'random', text: '랜덤 교환(픽업 티켓)' },
+            { val: 'select', text: '천장 교환(셀렉 티켓)' }
         ];
+        
         opts.forEach(opt => {
             const option = document.createElement('option');
             option.value = opt.val;
             option.textContent = opt.text;
             select.appendChild(option);
         });
+
         select.value = savedRewards[i] || 'none';
+        
         wrapper.appendChild(label);
         wrapper.appendChild(select);
         container.appendChild(wrapper);
     }
 
-    const maxPulls = maxLoops * 40;
-    if (stepPullsInputInstance) stepPullsInputInstance.setMax(maxPulls);
-    document.querySelector('label[for="stepPulls"]').textContent = `스탭업 가챠 횟수 (Max ${maxPulls})`;
+    let stepPullsInputInstance = inputInstances.star3['stepPulls'];
+    if (stepPullsInputInstance) {
+        stepPullsInputInstance.setMax(maxLoops * 40);
+    }
+    const stepLabel = document.querySelector('label[for="stepPulls"]');
+    if (stepLabel) stepLabel.textContent = `스탭업 가챠 횟수 (Max ${maxLoops * 40})`;
+    
     calculate3Star();
 }
 
 function calculate3Star() {
+    // ... (계산 로직 동일) ...
     const N = parseInt(document.getElementById('pickupCount').value) || 0;
     const p_indiv_percent = parseFloat(document.getElementById('pickupRate').value) || 0;
     let p_step4_total_percent = parseFloat(document.getElementById('step4Rate').value) || 0;
@@ -199,10 +354,7 @@ function calculate3Star() {
         return nextDP;
     }
 
-    // 1. 일반 가챠
     for (let i = 0; i < normalPulls; i++) dp = runGacha(dp, p_normal_one);
-
-    // 2. 스탭업 가챠
     for (let i = 1; i <= stepPulls; i++) {
         let isStep4 = (i % 40 === 0); 
         if (isStep4) countStep4++; else countNormal++;
@@ -225,7 +377,6 @@ function calculate3Star() {
     let normalCeiling = Math.floor(totalPulls / 200);
     let totalCeilingCount = selectRewardCount + normalCeiling;
 
-    // 3. 천장 적용
     if (CEILING_MODE.star3 === 'included') {
         for (let i = 0; i < totalCeilingCount; i++) {
             dp = runSelectTicket(dp);
@@ -244,6 +395,7 @@ function calculate3Star() {
     };
 
     render3StarUI();
+    save3StarData();
 }
 
 function render3StarUI() {
@@ -264,59 +416,83 @@ function render3StarUI() {
         () => `
             <strong>3성 분석 결과</strong><br>
             가챠 횟수 : ${context.totalPulls}회 (일반 ${context.normalPulls} + 스탭업 ${context.stepPulls})<br>
-            랜덤 교환 : ${context.randomRewardCount}회<br>
-            천장 교환 : ${context.totalCeilingCount}회 (보상 ${context.selectRewardCount} + 통합 ${context.normalCeiling})${ceilingNote}<br>
+            랜덤 교환(픽업 티켓) : ${context.randomRewardCount}회<br>
+            천장 교환(셀렉 티켓) : ${context.totalCeilingCount}회 (통합 ${context.normalCeiling} + 스탭업 ${context.selectRewardCount})${ceilingNote}<br>
             <strong>올컴플릿 확률 : ${formatProbability(dp[N])}</strong>
         `,
         () => {
              let rewardHistoryHtml = "";
              for(let i=1; i<=context.maxLoops; i++) {
                  let rType = context.loopRewards[i];
-                 let rText = rType === 'none' ? '없음' : (rType === 'random' ? '랜덤' : '천장(선택)');
+                 let rText = '없음';
+                 if (rType === 'random') rText = '픽업 티켓';
+                 else if (rType === 'select') rText = '셀렉 티켓';
+
                  if (i * 40 <= context.stepPulls) rewardHistoryHtml += `[${i}주: ${rText}] `;
                  else rewardHistoryHtml += `<span style="color:#aaa;">[${i}주: ${rText}]</span> `;
              }
              
              let ceilingDesc = "";
              if (CEILING_MODE.star3 === 'included') {
-                 ceilingDesc = `합산된 ${context.totalCeilingCount}개의 천장 교환권은 가장 마지막에 적용되어 없는 픽업을 확정 획득합니다.`;
+                 ceilingDesc = `합산된 ${context.totalCeilingCount}개의 셀렉 티켓(천장)은 가장 마지막에 적용되어 없는 픽업을 확정 획득합니다.`;
              } else {
-                 ceilingDesc = `<span style="color:red;">사용자 설정에 의해 ${context.totalCeilingCount}개의 천장 교환권 적용이 제외되었습니다.</span>`;
+                 ceilingDesc = `<span style="color:red;">사용자 설정에 의해 ${context.totalCeilingCount}개의 셀렉 티켓(천장) 적용이 제외되었습니다.</span>`;
              }
 
+             // [수정] 3성 상세 계산 근거: 접기/펼치기 HTML 반환
              return `
-                <span class="logic-title">상세 계산 근거</span>
+             <div class="section-header" style="cursor: pointer; margin-bottom: 10px;">
+                <span class="logic-title" style="border-bottom: none; margin-bottom: 0;">상세 계산 근거</span>
+                <button class="toggle-btn">▼</button>
+             </div>
+             <div class="section-content" style="display: none;">
                 <ul class="logic-list">
                     <li><strong>확률 적용:</strong> 기본 확률(${context.p_indiv_percent}%) ${context.countNormal}회, Step4 개별 확률(${(context.p_step4_total_percent/N).toFixed(3)}%) ${context.countStep4}회 적용되었습니다.</li>
                     <li><strong>주회 보상 설정:</strong> ${rewardHistoryHtml}</li>
-                    <li><strong>랜덤 교환(${context.randomRewardCount}회):</strong> 보유 수에 따라 중복 또는 신규획득 확률이 적용됩니다. (설정 무관 항상 적용)</li>
-                    <li><strong>천장 교환(${context.totalCeilingCount}회):</strong> ${ceilingDesc}</li>
+                    <li><strong>랜덤 교환(픽업 티켓)(${context.randomRewardCount}회):</strong> 보유 수에 따라 중복 또는 신규획득 확률이 적용됩니다. (설정 무관 항상 적용)</li>
+                    <li><strong>천장 교환(셀렉 티켓)(${context.totalCeilingCount}회):</strong> ${ceilingDesc}</li>
                     <li><strong>계산 방식:</strong> **동적 계획법(DP)** 알고리즘을 사용하여, **쿠폰 수집가 문제(Coupon Collector's Problem)** 모델을 기반으로 정확한 확률을 계산했습니다.</li>
                 </ul>
+             </div>
             `;
         }
     );
 }
 
 
-/* 
-   ################################################################
-   # 2성 가챠 로직
-   ################################################################
-*/
+// ==========================================
+//  2성 로직
+// ==========================================
 function init2StarInputs() {
-    new InputNumberElement(document.getElementById('rate2Star'), 0, 100, 28, calculate2Star);
-    new InputNumberElement(document.getElementById('countNormal2'), 1, 100, 28, calculate2Star);
-    new InputNumberElement(document.getElementById('pullsNormal2'), 0, 9999, 0, calculate2Star);
-    
-    const defaultCounts = [8, 7, 7, 6];
-    ['A', 'B', 'C', 'D'].forEach((grp, idx) => {
-        new InputNumberElement(document.getElementById(`countStep${grp}`), 1, 100, defaultCounts[idx], calculate2Star);
-        new InputNumberElement(document.getElementById(`pullsStep${grp}`), 0, 9999, 0, calculate2Star);
+    const savedData = storageManager.load(KEY_2STAR) || {};
+
+    CONFIG_2STAR.forEach(cfg => {
+        const el = document.getElementById(cfg.id);
+        if (!el) return;
+
+        let initialVal;
+        if (EXCLUDE_SAVE_IDS.includes(cfg.id)) {
+            initialVal = 0;
+        } else {
+            const saved = savedData[cfg.id];
+            if (saved !== undefined && saved !== "" && saved !== null) {
+                initialVal = saved;
+            } else {
+                initialVal = cfg.def;
+            }
+        }
+        
+        inputInstances.star2[cfg.id] = new InputNumberElement(
+            el, cfg.min, cfg.max, initialVal,
+            calculate2Star
+        );
     });
+    
+    calculate2Star();
 }
 
 function calculate2Star() {
+    // ... (계산 로직 동일) ...
     const rateTotal = parseFloat(document.getElementById('rate2Star').value) / 100 || 0;
     const normalCount = parseInt(document.getElementById('countNormal2').value) || 0;
     const normalPulls = parseInt(document.getElementById('pullsNormal2').value) || 0;
@@ -345,10 +521,10 @@ function calculate2Star() {
             </div>
         `;
         CACHE.star2 = null;
+        save2StarData();
         return;
     }
 
-    // 1. 스탭업 가챠 계산
     let dpCombined = [1.0]; 
     let totalStepPulls = 0;
     let totalStepUpNormalPulls = 0;
@@ -364,7 +540,6 @@ function calculate2Star() {
         }
     });
 
-    // 2. 일반 가챠 계산
     let dp = dpCombined;
     if (dp.length <= normalCount) {
         const diff = (normalCount + 1) - dp.length;
@@ -404,7 +579,6 @@ function calculate2Star() {
         }
     }
 
-    // 3. 천장 적용
     function runSelectTicket(currentDP) {
         let nextDP = new Array(normalCount + 1).fill(0);
         for (let k = 0; k <= normalCount; k++) {
@@ -439,6 +613,7 @@ function calculate2Star() {
     };
 
     render2StarUI();
+    save2StarData();
 }
 
 function calculateSingleGroupDP(N, pulls, rateTotal, isStepUp) {
@@ -528,39 +703,41 @@ function render2StarUI() {
                 ceilingDesc = `<span style="color:red;">사용자 설정에 의해 ${context.totalCeilingCount}개의 천장 교환권 적용이 제외되었습니다.</span>`;
             }
 
-            // [수정] 그룹별 상세 확률 텍스트 업데이트 (%, 주기 설명 명확화)
             let groupDetailHtml = "";
             context.groups.forEach(g => {
                 if (g.count > 0) {
-                    const indivRate = (context.rateTotal * 100 / g.count).toFixed(3);
+                    const indivRate = ((context.rateTotal * 100) / g.count).toFixed(3);
                     const guarRate = (100 / g.count).toFixed(3);
                     groupDetailHtml += `<li><strong>그룹 ${g.id} (${g.count}종):</strong> 기본 개별 ${indivRate}%, Step1(5회)/Step2(10주기-5회) 확정 시 개별 ${guarRate}%</li>`;
                 }
             });
 
+            // [수정] 2성 상세 계산 근거: 접기/펼치기 HTML 반환
             return `
-            <span class="logic-title">상세 계산 근거</span>
-            <ul class="logic-list">
-                <li><strong>확률 적용 (일반):</strong> 총 ${context.normalPulls}회 중 ${context.countNormal}회는 기본 개별 확률(${(context.p_normal_one*100).toFixed(3)}%)이, ${context.countHigh}회는 10회차 보정(전체 95%) 개별 확률(${(context.p_high_one*100).toFixed(3)}%)이 적용되었습니다.</li>
-                
-                <!-- [수정] 텍스트 변경: % 제거, 그룹별 개별/확정 확률로 표기 -->
-                <li><strong>확률 적용 (스탭업):</strong> 총 ${context.totalStepPulls}회 중 ${context.totalStepUpNormalPulls}회는 그룹별 개별 확률이, ${context.totalStepUpGuaranteedPulls}회는 그룹별 확정 개별 확률이 적용되었습니다.</li>
-                <ul style="margin-top:0; padding-left:20px; list-style-type:circle;">
-                    ${groupDetailHtml}
+            <div class="section-header" style="cursor: pointer; margin-bottom: 10px;">
+                <span class="logic-title" style="border-bottom: none; margin-bottom: 0;">상세 계산 근거</span>
+                <button class="toggle-btn">▼</button>
+            </div>
+            <div class="section-content" style="display: none;">
+                <ul class="logic-list">
+                    <li><strong>확률 적용 (일반):</strong> 총 ${context.normalPulls}회 중 ${context.countNormal}회는 기본 개별 확률(${(context.p_normal_one*100).toFixed(3)}%)이, ${context.countHigh}회는 10회차 보정(전체 95%) 개별 확률(${(context.p_high_one*100).toFixed(3)}%)이 적용되었습니다.</li>
+                    <li><strong>확률 적용 (스탭업):</strong> 총 ${context.totalStepPulls}회 중 ${context.totalStepUpNormalPulls}회는 그룹별 개별 확률이, ${context.totalStepUpGuaranteedPulls}회는 그룹별 확정 개별 확률이 적용되었습니다.</li>
+                    <ul style="margin-top:0; padding-left:20px; list-style-type:circle;">
+                        ${groupDetailHtml}
+                    </ul>
+                    <li><strong>계산 원리:</strong> 각 스탭업 그룹은 독립적인 캐릭터 풀을 가지므로 별도로 계산 후 합성(Convolution)하였고, 이후 일반 가챠는 전체 풀을 공유하므로 합성된 결과를 초기 상태로 하여 DP를 수행했습니다.</li>
+                    <li><strong>일반 천장(${context.normalCeilingCount}회):</strong> 일반 가챠 100회당 1개 지급.</li>
+                    <li><strong>스탭업 천장(${context.stepUpCeilingCount}회):</strong> 4개 그룹 스탭업 합산 50회당 1개 지급.</li>
+                    <li><strong>천장 최종 처리:</strong> ${ceilingDesc}</li>
+                    <li><strong>계산 방식:</strong> **동적 계획법(DP)** 알고리즘을 사용하여, **쿠폰 수집가 문제(Coupon Collector's Problem)** 모델을 기반으로 정확한 확률을 계산했습니다.</li>
                 </ul>
-                
-                <li><strong>계산 원리:</strong> 각 스탭업 그룹은 독립적인 캐릭터 풀을 가지므로 별도로 계산 후 합성(Convolution)하였고, 이후 일반 가챠는 전체 풀을 공유하므로 합성된 결과를 초기 상태로 하여 DP를 수행했습니다.</li>
-                <li><strong>일반 천장(${context.normalCeilingCount}회):</strong> 일반 가챠 100회당 1개 지급.</li>
-                <li><strong>스탭업 천장(${context.stepUpCeilingCount}회):</strong> 4개 그룹 스탭업 합산 50회당 1개 지급.</li>
-                <li><strong>천장 최종 처리:</strong> ${ceilingDesc}</li>
-                <li><strong>계산 방식:</strong> **동적 계획법(DP)** 알고리즘을 사용하여, **쿠폰 수집가 문제(Coupon Collector's Problem)** 모델을 기반으로 정확한 확률을 계산했습니다.</li>
-            </ul>
+            </div>
             `;
         }
     );
 }
 
-// ... (이후 변환 및 렌더링 함수는 기존과 동일) ...
+// ... (transformData, updateLegend, renderChart, createChart 는 동일) ...
 function transformData(dp, mode) {
     let newDP = new Array(dp.length).fill(0);
     const N = dp.length - 1;
@@ -617,13 +794,29 @@ function renderResult(
     }
 
     document.getElementById(summaryId).innerHTML = summaryCallback();
-    document.getElementById(logicId).innerHTML = logicCallback();
-    document.getElementById(logicId).style.display = 'block';
+    
+    // [중요] HTML 주입 후 이벤트 바인딩
+    const logicContainer = document.getElementById(logicId);
+    logicContainer.innerHTML = logicCallback();
+    logicContainer.style.display = 'block';
 
-    const chartTooltipValues = chartDP.map(p => formatProbability(p));
+    const innerContainer = logicContainer.querySelector('.section-header');
+    if (innerContainer) {
+        const btn = innerContainer.querySelector('.toggle-btn');
+        const content = logicContainer.querySelector('.section-content');
+        innerContainer.addEventListener('click', () => {
+            if (content.style.display === 'none') {
+                content.style.display = 'block';
+                btn.textContent = '▲';
+            } else {
+                content.style.display = 'none';
+                btn.textContent = '▼';
+            }
+        });
+    }
 
     updateLegend(legendId, listLabels, listData, backgroundColors);
-    renderChart(chartId, chartLabels, chartData, backgroundColors, chartTooltipValues);
+    renderChart(chartId, chartLabels, chartData, backgroundColors, chartDP.map(p => formatProbability(p)));
 }
 
 function updateLegend(elementId, labels, data, colors) {
@@ -647,6 +840,7 @@ function updateLegend(elementId, labels, data, colors) {
 
 function renderChart(canvasId, labels, data, colors, tooltipValues) {
     const ctx = document.getElementById(canvasId).getContext('2d');
+    
     if (canvasId === 'resultChart') {
         if (myChart3Star) myChart3Star.destroy();
         myChart3Star = createChart(ctx, labels, data, colors, tooltipValues);

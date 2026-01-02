@@ -29,7 +29,16 @@
             <!-- 1번 탭: 3성 -->
             <div id="tab-3star" class="tab-content active">
                 
-                <!-- ... (입력 폼 영역은 기존과 동일) ... -->
+                <!-- [필수] 상단 버튼 영역 (프리셋 + 초기화) -->
+                <!-- 이 부분이 누락되면 JS 오류가 발생합니다 -->
+                <div class="reset-area">
+                    <div class="preset-group">
+                        <button id="presetGeneralBtn" class="preset-btn">일반 가챠</button>
+                        <button id="presetPJBtn" class="preset-btn">PJ 한정</button>
+                    </div>
+                    <button id="resetBtn3" class="reset-btn">↻ 초기화</button>
+                </div>
+
                 <div class="collapsible-container">
                     <div class="section-header">
                         <p class="section-title">일반 가챠 정보</p>
@@ -81,16 +90,12 @@
                     </div>
                 </div>
                 
-                <!-- 결과 영역 -->
                 <div class="result-area" id="resultArea">
                     <div class="chart-row">
                         <div class="chart-container">
                             <canvas id="resultChart"></canvas>
-                            <!-- [수정] 버튼 그룹 추가 -->
                             <div class="btn-group">
-                                <!-- 4. 천장 토글 버튼 추가 -->
                                 <button id="toggleCeilingBtn3" class="view-toggle-btn">천장 포함</button>
-                                <!-- 기존 모드 버튼 -->
                                 <button id="toggleViewBtn3" class="view-toggle-btn">개별 확률</button>
                             </div>
                         </div>
@@ -103,7 +108,12 @@
 
             <!-- 2번 탭: 2성 -->
             <div id="tab-2star" class="tab-content">
-                <!-- ... (입력 폼 영역은 기존과 동일) ... -->
+                
+                <div class="reset-area">
+                    <div></div> 
+                    <button id="resetBtn2" class="reset-btn">↻ 초기화</button>
+                </div>
+
                 <div class="collapsible-container">
                     <div class="section-header">
                         <p class="section-title">일반 가챠 정보</p>
@@ -163,24 +173,18 @@
                     </div>
                 </div>
 
-                <!-- 결과 영역 -->
                 <div class="result-area" id="resultArea2">
                     <div class="chart-row">
                         <div class="chart-container">
                             <canvas id="resultChart2"></canvas>
-                            <!-- [수정] 버튼 그룹 추가 -->
                             <div class="btn-group">
-                                <!-- 4. 천장 토글 버튼 추가 -->
                                 <button id="toggleCeilingBtn2" class="view-toggle-btn">천장 포함</button>
-                                <!-- 기존 모드 버튼 -->
                                 <button id="toggleViewBtn2" class="view-toggle-btn">개별 확률</button>
                             </div>
                         </div>
                         <div class="legend-container" id="legendList2"></div>
                     </div>
-                    <div class="summary" id="summaryText2">
-                        값을 입력하면 결과가 계산됩니다.
-                    </div>
+                    <div class="summary" id="summaryText2"></div>
                     <div class="logic-detail" id="logicDetailText2" style="display:none;"></div>
                 </div>
             </div>
