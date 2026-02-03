@@ -12,30 +12,40 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
     constructor() {
         super(CONFIG.BIRTHDAY.KEY, CONFIG.BIRTHDAY);
         this.model = new BirthdayGachaModel();
-        
+
+        // GachaConstants에서 고정값 로드
+        this.fixedValues = CONFIG.BIRTHDAY.FIXED_VALUES || {};
+
         this.inputsMap = {
             'birthdayPickupCount': this.model.pickupCount,
             'birthdayNormalRate': this.model.normalRate,
             'birthdayStepRate': this.model.stepRate,
             'birthdayTargetCount': this.model.targetCount,
             'birthdayNormalPulls': this.model.normalPulls,
-            'birthdayStepPulls': this.model.stepPulls
+            'birthdayStepPulls': this.model.stepPulls,
+            'targetProbabilityBirthday': this.model.targetProbability
         };
-        
+
         this.chartRefs = {
             collection: { current: null },
             total: { current: null },
-            efficiency: { current: null }
+            efficiency: { current: null },
+            cdf: { current: null }
         };
 
         this.toggleButtons = {};
     }
 
     init() {
+        // 고정값 강제 적용 (LocalStorage 로드 전)
+        this.applyFixedValues();
+
         super.init();
 
+        // Input 비활성화
+        this.disableFixedInputs();
+
         this.bindToggles();
-        this.initPresets();
 
         const resetBtn = document.getElementById('birthday-reset-btn');
         if (resetBtn) {
@@ -43,42 +53,42 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
         }
     }
 
+    /**
+     * GachaConstants의 FIXED_VALUES를 모델에 적용
+     */
+    applyFixedValues() {
+        if (this.fixedValues.pickupCount !== undefined) {
+            this.model.pickupCount.value = this.fixedValues.pickupCount;
+        }
+        if (this.fixedValues.normalRate !== undefined) {
+            this.model.normalRate.value = this.fixedValues.normalRate;
+        }
+        if (this.fixedValues.stepRate !== undefined) {
+            this.model.stepRate.value = this.fixedValues.stepRate;
+        }
+    }
+
+    /**
+     * CONFIG.INPUTS에서 fixed: true인 필드 비활성화
+     */
+    disableFixedInputs() {
+        this.config.INPUTS
+            .filter(input => input.fixed)
+            .forEach(input => {
+                const el = document.getElementById(input.id);
+                if (el) {
+                    el.disabled = true;
+                    el.style.backgroundColor = 'var(--gray-100)';
+                    el.style.cursor = 'not-allowed';
+                }
+            });
+    }
+
     getCustomBinderOptions(id) {
         if (id === 'birthdayTargetCount') {
             return { maxObserver: this.model.pickupCount };
         }
         return null;
-    }
-
-    initPresets() {
-        const container = document.getElementById('birthday-preset-container');
-        if (!container) return;
-
-        const presets = CONFIG.BIRTHDAY.PRESETS;
-        Object.keys(presets).forEach(key => {
-            const preset = presets[key];
-            const btn = document.createElement('button');
-            btn.className = 'preset-btn';
-            btn.textContent = preset.label;
-            btn.addEventListener('click', () => this.applyPreset(preset));
-            container.appendChild(btn);
-        });
-    }
-
-    applyPreset(preset) {
-        this.isInitializing = true;
-        this.model.pickupCount.value = preset.pickupCount;
-        this.model.normalRate.value = preset.normalRate;
-        this.model.stepRate.value = preset.stepRate;
-        this.model.step3Mode.value = preset.step3Mode;
-
-        // Step3 토글 버튼 상태 업데이트
-        if (this.toggleButtons.step3) {
-            this.toggleButtons.step3.setState(preset.step3Mode);
-        }
-
-        this.isInitializing = false;
-        this.calculate();
     }
 
     bindToggles() {
@@ -125,15 +135,15 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
         let dp = new Array(M + 1).fill(0);
         dp[0] = 1.0;
         let dpTotal = [1.0];
-        
+
         // 1. 일반 가챠 (1.5% 확률)
         const p_normal_any = ProbabilityValidator.getTotalProb(normalRate, M);
-        
+
         for (let i = 0; i < normalPulls; i++) {
             dp = ProbabilityEngine.runSinglePull(dp, normalRate);
             dpTotal = ProbabilityEngine.accumulateCountProb(dpTotal, p_normal_any);
         }
-        
+
         // 2. 스탭업 가챠 (스탭업 확률, Step3 확정 옵션)
         const step3Mode = this.model.step3Mode.value;
         const p_step_any = ProbabilityValidator.getTotalProb(stepRate, M);
@@ -161,10 +171,13 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
                 dpTotal = ProbabilityEngine.accumulateCountGuaranteed(dpTotal);
             }
         }
-        
+
         // 효율 비교 데이터 생성
         const efficiencyData = this._calculateEfficiencyData();
-        
+
+        // CDF 역추적 데이터 생성
+        const cdfData = this._calculateCDFData();
+
         const context = {
             N, M,
             normalRate: this.model.normalRate.value,
@@ -176,9 +189,10 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
             stepGuaranteed: this.model.step3Mode.value === 'included'
                 ? Math.floor(stepPulls / GACHA_RULES.BIRTHDAY.STEPUP_GUARANTEE)
                 : 0,
-            efficiencyData
+            efficiencyData,
+            cdfData
         };
-        
+
         // 결과 렌더링 (GachaResultView 활용)
         GachaResultView.renderBirthday({ N, M, dp, dpTotal }, context, this.model, this.chartRefs);
     }
@@ -189,13 +203,32 @@ export class BirthdayGachaViewModel extends BaseGachaViewModel {
         let M = (targetVal === 0 || !targetVal) ? N : Number(targetVal);
         if (M > N) M = N;
 
-        return EfficiencyCalculator.calculateBirthday({
+        return EfficiencyCalculator.calculateSimpleStepup({
             normalRate: this.model.normalRate.value / 100,
             stepRate: this.model.stepRate.value / 100,
             ceilingMode: this.model.ceilingMode.value,
             step3Mode: this.model.step3Mode.value,
             N: N,
             M: M
+        });
+    }
+
+    _calculateCDFData() {
+        const N = this.model.pickupCount.value;
+        const targetVal = this.model.targetCount.value;
+        let M = (targetVal === 0 || !targetVal) ? N : Number(targetVal);
+        if (M > N) M = N;
+
+        const targetProb = this.model.targetProbability.value / 100;
+
+        return EfficiencyCalculator.calculateSimpleStepupCDF({
+            normalRate: this.model.normalRate.value / 100,
+            stepRate: this.model.stepRate.value / 100,
+            ceilingMode: this.model.ceilingMode.value,
+            step3Mode: this.model.step3Mode.value,
+            M: M,
+            targetProb: targetProb,
+            stepupLimit: GACHA_RULES.BIRTHDAY.STEPUP_MAX
         });
     }
 }
