@@ -76,10 +76,11 @@ Document responsibilities are intentionally separated:
 
 - `NEXTROAD.md`: shared index and short backlog for future development directions. The sole developer and Sol may edit it freely.
 - `NEXTROAD_*.md`: one detailed idea under active review at a time. Its decisions and unresolved questions are kept separate from the master index. Neither the index nor a detail document authorizes implementation.
-- `scsfp/docs/`: current shared project and game knowledge. The sole developer may freely correct or extend it when game specifications change; agents must treat such edits as important input and verify them against code before changing behavior.
+- `scsfp/docs/`: current shared project and game knowledge. The sole developer may freely correct or extend it when game specifications change, and agents may update it when verified rules or implementation meaning need documentation. Treat pre-existing developer edits as important input: inspect their diff, preserve them, and ask only when their intent cannot be determined safely.
 - `DEVLOG.md`: long-term completed-change and design-context record maintained by the coding agent. The developer normally reads it or asks the agent to correct it rather than editing it as an informal note. Historical dated entries must not be rewritten merely to match current paths.
 - `tasks/`: agent operational workspace for approved implementation, Sol/Terra handoff, verification, and completed task packets. It is not the developer's idea notebook and does not belong under `scsfp/docs/`.
 - `AGENTS.md`: durable repository and agent rules, not a running task log.
+- repository-root `primary/`: ignored developer-local reference, experiment, and scratch material outside the `scsfp/` application. Unless the developer explicitly requests work on it or identifies a specific file there as task context, do not enumerate, read, audit, search, or include it in ordinary project review. Its contents do not describe or constrain the application by default.
 
 The repository is public. “Agent operational workspace” describes editing responsibility, not privacy; never place credentials, private tokens, or other secrets in `tasks/` or any tracked document.
 
@@ -146,6 +147,8 @@ These are distinct probability problems and must remain distinct.
 - A Step-up cycle is 40 pulls. The configured Step4 pickup-total probability is divided by the pickup count for per-pickup collection transitions.
 - Step-up loops are limited by `maxLoops`; the Step-up input is clamped through `stepMax`.
 - Loop rewards distinguish random pickup tickets from select tickets. Random tickets retain duplicate risk; select tickets use a guaranteed-useful collection transition while an uncollected target remains.
+- Step-up select tickets and shared 200-stack selectable rewards may be held and used after later random pulls. Applying accumulated selectable rewards after all random acquisitions is the intentional rational-use strategy, not an unresolved ordering accident.
+- Under valid configured pickup rates, moving a random ticket among other random pull transitions does not change the collection DP as long as it remains before selectable rewards. Using a selectable reward first and a random ticket afterward can change the result and represents a separate counterfactual strategy.
 - A Step-up loop select ticket and the shared 200-stack selectable reward are different acquisition sources but belong to the same ceiling concept because both grant a selected target. It is intentional that `ceilingMode` includes or excludes both together.
 - `randomTicketMode` controls only random tickets, while `step4Mode` controls only the Step4 pickup-rate increase. Keep these effects independently attributable in analysis.
 - Current presets model ordinary two-loop banners with a loop-2 random ticket and PJ with loop-2 random plus loop-3 select.
@@ -163,6 +166,7 @@ For 3-star efficiency and required-pull curves, `comparedStrategyKind: stepupFir
 - Normal divides the total pickup probability across the full pickup pool and has a 100-pull selectable reward.
 - Step-up divides pickups into A-D groups, uses group-sized pools, has guaranteed pickup positions at pull 5 and every 10 pulls afterward, and has a separate 50-pull selectable reward stack.
 - Normal and Step-up stacks are not shared.
+- Both the Normal 100-stack and Step-up 50-stack selectable rewards may be held until after later random acquisitions; the rational-use calculation applies them last.
 - The direct combined calculation currently derives Step-up rewards from `floor(totalStepPulls / 50)`, where `totalStepPulls` is summed across A-D inputs. Confirm the exact in-game sharing boundary among group banners before changing this behavior or its wording.
 - The 2-star efficiency comparison is an all-Normal strategy versus an all-Step-up strategy for one selected group and reports `comparedStrategyKind: stepupOnly`.
 
@@ -191,7 +195,6 @@ In particular, verify these points before behavior changes:
 - exact 3-star/S-card guaranteed-slot probability tables, ordinary versus PJ Step4 behavior, and banner-specific exceptions;
 - exact collaboration Step-up rules for the banner in question;
 - whether the 2-star 50 stack is shared across all A-D group selections exactly as the current summed implementation assumes;
-- whether applying accumulated select/ceiling guarantees after all pull transitions, while random tickets are applied at loop completion, is the intended ordering for every analysis;
 - duplicate-resource/무돌 assumptions. Current supporting analysis includes counterfactual/duplicate assumptions that must be explicit in UI and docs.
 
 Do not silently “fix” any of these during naming cleanup.
@@ -250,7 +253,7 @@ Clearly distinguish actual game configuration from analytical on/off counterfact
 - There is currently no package/build/test harness for the application or probability calculations. The deployment cache-key script has targeted built-in Node tests. Use a local static server and browser checks when runtime verification is needed, plus targeted deterministic calculation comparisons for probability refactors.
 - GitHub Pages may retain nested ES modules independently, and a query on `main.js` is not inherited by its static imports. Keep repository-source JS/CSS references free of manual `?v=` values. The Pages workflow applies one commit-SHA cache key to every local JS/CSS reference in the runner's temporary deployment source before Jekyll builds it, then rejects missing or mismatched keys in the generated `_site` artifact before deployment. `APP_VERSION` remains the separately managed user-facing application version.
 - Preserve user changes. Documentation moves among `scsfp/docs/`, root `tasks/`, and `scsfp/docs/old/` may appear in Git as deleted tracked files plus untracked replacements until the user stages them; do not revert or duplicate them.
-- Never force-add ignored local material. `.vscode/` is developer-local configuration. Any directory named `primary/`, at any path depth, is reserved for the sole developer's private material; the current game-reference images live under `scsfp/docs/game/primary/img/`. A `primary/` directory and its entire subtree must not be committed or included in the Pages artifact. `AGENTS.md`, `tasks/`, and agent-maintained scripts are intentionally trackable but must still contain no secrets.
+- Never force-add ignored local material. `.vscode/` is developer-local configuration. Any directory named `primary/`, at any path depth, is reserved for the sole developer's private material; the current game-reference images live under `scsfp/docs/game/primary/img/`, and repository-root `primary/` holds unrelated local references and experiments. A `primary/` directory and its entire subtree must not be committed or included in the Pages artifact. `AGENTS.md`, `tasks/`, and agent-maintained scripts are intentionally trackable but must still contain no secrets.
 - Do not use `AGENTS.md` as a running task log. Put durable project/domain rules here and temporary progress in the conversation or a task-specific note requested by the user.
 
 ## Model-switch recovery

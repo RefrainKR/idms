@@ -48,6 +48,15 @@ export const CONFIG = {
                     pickupCount: 4, pickupRate: 1, maxLoops: 3, step4Rate: 40, rewards: { 2: 'random', 3: 'select' },
                     rainbow: { p3star: 7.5, p2star: 15, p1star: 30.5, pSSR: 3, pSR: 5, pR: 39 }
                 }
+            },
+            {
+                id: 'presetEnkan',
+                label: '원환',
+                title: '원환: 4픽업, 최대 4주, 2·4주 셀렉 티켓',
+                settings: {
+                    pickupCount: 4, pickupRate: 1, maxLoops: 4, step4Rate: 40, rewards: { 2: 'select', 4: 'select' },
+                    rainbow: { p3star: 7.5, p2star: 15, p1star: 30.5, pSSR: 3, pSR: 5, pR: 39 }
+                }
             }
         ],
         // Observable 의존성 정의 (setupDataDependencies 대체)
